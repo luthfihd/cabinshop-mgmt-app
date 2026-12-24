@@ -60,7 +60,7 @@ label{color:#775F78;font-size:13px}.item{background:#FBF2F8;border-color:var(--l
   .card{border-radius:25px;padding:17px}.metric{padding:12px 10px}.card.metric{box-shadow:none}
   .split{gap:13px}.chart{height:155px}
   .bottom{display:none!important}
-  .dock{display:flex;position:fixed;z-index:40;bottom:calc(4px + env(safe-area-inset-bottom));left: max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));gap:9px;align-items:center;justify-content:center;max-width:520px;margin:auto;pointer-events:none}
+  .dock{display:flex;position:fixed;z-index:40;bottom:calc(3px + env(safe-area-inset-bottom));left: max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));gap:9px;align-items:center;justify-content:center;max-width:520px;margin:auto;pointer-events:none}
   .glass-surface{
     background:linear-gradient(155deg,rgba(255,255,255,.72) 0%,var(--glass) 39%,rgba(243,221,240,.76) 100%);
     border:1px solid var(--glass-outline);backdrop-filter:blur(21px) saturate(1.65);-webkit-backdrop-filter:blur(21px) saturate(1.65);

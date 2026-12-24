@@ -94,3 +94,45 @@ label{color:#775F78;font-size:13px}.item{background:#FBF2F8;border-color:var(--l
 @media(max-width:370px){.glass-toolbar button{font-size:9px}.dock{gap:6px;left:10px;right:10px}.fab-wrap{flex-basis:57px}.glass-fab{width:57px;height:57px}.hero h1{font-size:30px}.metric b{font-size:15px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;transition-delay:0s!important}}
 @media print{.dock,.fab-scrim{display:none!important}.modal:before{display:none}.modal{animation:none!important}.invoice-paper{border:0;background:white}}
+
+/* LHD Liquid Glass surfaces (the vendored CSS/JS supply material + rim lens).
+   Keep the floating layer independent of the scrolling content. */
+:root{--glass-tint:1;--glass-blur:3px;--glass-min:.09;--glass-max:.24}
+:root[data-glass-mode="clear"]{--glass-tint:.85;--glass-blur:2px;--glass-min:.06;--glass-max:.17}
+:root[data-glass-mode="tinted"]{--glass-tint:1.4;--glass-blur:10px;--glass-min:.38;--glass-max:.58}
+:root[data-glass-mode="solid"]{--glass-tint:1.5;--glass-blur:0px;--glass-min:1;--glass-max:1}
+@media(prefers-contrast:more){:root:not([data-glass-mode="clear"]){--glass-min:.48;--glass-max:.72;--glass-blur:12px}}
+@media(max-width:760px){
+ .dock .glass-surface.glass{
+   --rgb:255 245 252;--amin:var(--glass-min);--amax:var(--glass-max);--sa:1.75;--lift:.07;
+   --mat:blur(var(--glass-blur)) saturate(calc(var(--sa)*var(--sat))) brightness(calc(1 + var(--lift)));
+   --edge:inset 1.5px 1.5px 1px -1px #ffffffed,inset -1.5px -1.5px 1px -1px #ffffff98,inset 0 0 0 1px #ffffff42,inset 0 -4px 10px -5px #A765A177,0 9px 28px #75476F28,0 0 0 .5px #9D739430;
+   background:rgb(var(--rgb)/var(--a));border:0;
+   -webkit-backdrop-filter:var(--mat);backdrop-filter:var(--mat) var(--lens,);
+   box-shadow:var(--edge);color:#66356F;
+ }
+ .dock .glass-toolbar{overflow:visible;isolation:isolate}
+ .dock .glass-toolbar::before{border:0;inset:0;border-radius:inherit;background:radial-gradient(110% 100% at 3% 0%,#FFFFFF80,transparent 60%);box-shadow:inset 0 4px 8px -6px #FFF,inset 0 -7px 12px -11px #873B8070}
+ .dock .glass-lens.glass{
+    --rgb:231 185 230;--amin:.35;--amax:.57;--sa:1.4;--mat:blur(2px) saturate(1.4);
+    --edge:inset 1px 1px 2px #ffffffe8,inset -1px -1px 2px #ffffff73,inset 0 -4px 10px -5px #9B539972,0 2px 8px #7E437E2A;
+    position:absolute;z-index:-1;background:rgb(var(--rgb)/var(--a));border:1px solid #fff8;box-shadow:var(--edge);-webkit-backdrop-filter:var(--mat);backdrop-filter:var(--mat);pointer-events:none;
+ }
+ .dock .glass-toolbar button,.dock .glass-toolbar button svg,.dock .glass-fab svg,.dock .fab-menu button svg{mix-blend-mode:normal;stroke:currentColor;opacity:1}
+ .dock .glass-toolbar button{color:#654A67}.dock .glass-toolbar button.active{color:#642D70}
+ .dock .glass-fab.glass{--rgb:216 107 141;--amin:.37;--amax:.66;--mat:blur(var(--glass-blur)) saturate(1.6);background:rgb(var(--rgb)/var(--a));color:#58234F;border:1px solid #fff8;box-shadow:inset 1.5px 1.5px 2px #ffffffab,inset -1px -1px 3px #ffffff79,inset 0 -6px 12px -7px #9C4F8A95,0 8px 24px #A25C9548}
+ .dock .glass-fab[aria-expanded=true]{--rgb:177 119 190}
+ .dock .fab-menu .glass{--rgb:252 226 245}
+ .dock .fab-menu button{position:relative;isolation:isolate}
+ .dock .glass *{mix-blend-mode:normal}
+ :root[data-glass-mode=solid] .dock .glass,
+ :root[data-glass-mode=solid] .dock .glass-lens{background:#F4E0EF;-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+ .dock .glass,.dock .glass-surface.glass,.dock .glass-lens.glass,.dock .glass-fab.glass{background:#F4DFEF!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;mix-blend-mode:normal!important}
+}
+@supports not ((backdrop-filter:blur(2px)) or (-webkit-backdrop-filter:blur(2px))){.dock .glass{background:#F9EAF5!important}}
+.category-chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 0 16px;padding:2px 0 5px}.category-chips::-webkit-scrollbar{display:none}.category-chips button{flex-shrink:0;padding:10px 14px;border-radius:99px;background:#F0E3F1;color:#765377;font-size:13px;font-weight:700}.category-chips button.on{background:#805087;color:white}.category-badge{display:inline-block;padding:4px 8px;background:#F3DDEA;color:#7B4276;border-radius:12px;font-size:11px;font-weight:700;margin-top:6px}
+.glass-settings .form-grid{margin-bottom:0}.glass-settings button{white-space:normal}.glass-settings p{line-height:1.5}
+.invoice-actions{display:grid;grid-template-columns:1fr 1fr}.invoice-actions .primary,.invoice-actions .secondary{width:100%;white-space:normal;min-height:48px}.invoice-actions .neutral{grid-column:1/-1}
+@media print{.dock,.fab-scrim{display:none!important}}

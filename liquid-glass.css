@@ -1,0 +1,79 @@
+/* liquid-glass.css — pakai class .glass di elemen yang berada di atas gambar/background ramai.
+   Tema gelap: <html data-theme="dark">. Ink diatur JS lewat data-ink="light|dark". */
+
+@property --density{syntax:"<number>";inherits:true;initial-value:.5}
+@property --sat{syntax:"<number>";inherits:true;initial-value:1}
+@property --tintk{syntax:"<number>";inherits:true;initial-value:1}
+@property --ink{syntax:"<color>";inherits:true;initial-value:rgb(0 0 0/.86)}
+@property --ink2{syntax:"<color>";inherits:true;initial-value:rgb(60 60 67/.7)}
+:root{transition:--tintk .5s}
+
+/* Light glass, ink gelap (default) */
+.glass{
+  --rgb:255 255 255; --amin:.06; --amax:.22; --lift:.06; --sa:1.8;
+  --ink:rgb(0 0 0/.86); --ink2:rgb(60 60 67/.7); --blend:multiply;
+  --edge:
+    inset 1.5px 1.5px 1px -1px rgb(255 255 255/.95),
+    inset -1.5px -1.5px 1px -1px rgb(255 255 255/.55),
+    inset 0 0 0 .5px rgb(255 255 255/.3),
+    0 0 0 .5px rgb(0 0 0/.06),
+    0 6px 24px rgb(0 0 0/.08);
+  --hi:rgb(255 255 255/.3); --glow:rgb(255 255 255/.35); --shade:rgb(0 0 0/.05);
+
+  --a:calc((var(--amin) + (var(--amax) - var(--amin))*var(--density))*var(--tintk));
+  --mat:blur(2px) saturate(calc(var(--sa)*var(--sat))) brightness(calc(1 + var(--lift)*min(var(--tintk),1)));
+
+  position:relative; isolation:isolate;
+  background:rgb(var(--rgb)/var(--a));                    /* 1. tint */
+  -webkit-backdrop-filter:var(--mat);
+  backdrop-filter:var(--mat) var(--lens,);                /* 2. blur + lens (--lens diisi JS, Chromium saja) */
+  box-shadow:var(--edge);                                 /* 3. edge */
+  color:var(--ink);                                       /* 4. ink */
+  transition:--ink .4s,--ink2 .4s,--density .4s,--sat .4s,background-color .3s;
+}
+.glass:hover{--a:calc((var(--amin) + (var(--amax) - var(--amin))*var(--density))*var(--tintk)*1.14)}
+
+/* Lapisan cahaya dalam */
+.glass::before{
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:-1;
+  background:radial-gradient(120% 120% at 0% 0%,var(--hi),transparent 55%);
+  box-shadow:inset 6px 6px 14px -8px var(--glow),inset 0 10px 14px -12px var(--glow),inset 0 -8px 12px -10px var(--shade);
+}
+
+/* Semua yang digambar di atas kaca ikut blend mode */
+.glass *{mix-blend-mode:var(--blend)}
+.glass svg{stroke:rgb(0 0 0); opacity:.86}   /* warna opaque, pudarkan dengan opacity */
+.glass .secondary{color:var(--ink2)}
+
+/* Light mode di atas area gelap -> ink terang (di-set JS) */
+.glass[data-ink=light]{
+  --rgb:16 18 22; --amin:.10; --amax:.30; --lift:-.15; --sa:1.7;
+  --ink:rgb(255 255 255/.94); --ink2:rgb(235 235 245/.64); --blend:plus-lighter;
+  --edge:inset 0 1px 0 rgb(255 255 255/.18),0 0 0 .5px rgb(0 0 0/.35),0 6px 24px rgb(0 0 0/.14);
+  --hi:rgb(255 255 255/.1); --glow:rgb(255 255 255/.12); --shade:rgb(0 0 0/.15);
+}
+.glass[data-ink=light] svg{stroke:rgb(255 255 255)}
+
+/* Dark mode */
+:root[data-theme=dark] .glass{
+  --rgb:20 20 24; --amin:.16; --amax:.38; --lift:-.2; --sa:1.6;
+  --ink:rgb(255 255 255/.94); --ink2:rgb(235 235 245/.64); --blend:plus-lighter;
+  --edge:
+    inset .5px .5px .5px -.3px rgb(255 255 255/.32),
+    inset -.5px -.5px .5px -.3px rgb(255 255 255/.18),
+    inset 0 0 0 .5px rgb(255 255 255/.1),
+    0 0 0 .5px rgb(0 0 0/.5),
+    0 8px 28px rgb(0 0 0/.35);
+  --hi:rgb(255 255 255/.1); --glow:rgb(255 255 255/.12); --shade:rgb(0 0 0/.2);
+}
+:root[data-theme=dark] .glass svg{stroke:rgb(255 255 255)}
+
+/* Aksesibilitas */
+@media (prefers-reduced-transparency:reduce){
+  .glass{background:rgb(var(--rgb)/1); -webkit-backdrop-filter:none; backdrop-filter:none}
+  .glass *{mix-blend-mode:normal}
+}
+@media (forced-colors:active){
+  .glass{background:Canvas; color:CanvasText; border:1px solid CanvasText; -webkit-backdrop-filter:none; backdrop-filter:none}
+  .glass *{mix-blend-mode:normal}
+}

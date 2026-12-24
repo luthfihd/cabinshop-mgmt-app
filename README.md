@@ -1,12 +1,16 @@
-# CabinShop
+# CabinShop v3
 
-Mobile-first sales management PWA built with standalone HTML, CSS and JavaScript.
+Mobile-first sales management PWA with vanilla HTML, CSS and JavaScript.
 
 ## Deploy
-Deploy this repository as a static site on Vercel (Framework Preset: Other, no build command). Keep index.html, cabinshop.css, manifest.webmanifest, sw.js and icons/ together at the root.
+Upload all files/folders from this archive into the repository root, replacing existing files with the same names. Vercel static deployment (Framework preset: Other; no build) remains unchanged. Existing sales data still uses the original `ruangjual-v1` browser localStorage key.
 
-## PWA
-Open via HTTPS and install on the home screen. The manifest includes regular and maskable icons. Safari uses apple-touch-icon.png. The service worker caches the application shell for offline use; transaction records remain in the browser's existing localStorage key. Google Sheets is not connected yet.
+## Changes
+- Text-free shopping bag emblem, regular/maskable PWA icons, Apple Touch Icon and favicon.
+- Floating toolbar, active lens and action menu integrate the supplied [Liquid Glass LHD](https://github.com/luthfihd/liquid-glass-lhd) CSS and JavaScript. Auto mode adapts to browser-exposed reduced transparency and contrast. Clear/Tinted/Solid are optional manual overrides in Settings. Safari receives the CSS material; SVG backdrop refraction is Chromium-only. iOS native Liquid Glass Clear/Tinted setting is not exposed to webpages.
+- Product categories: Parfum, Baju, Bulu Mata, Kuku Palsu, Tas, Lainnya. Existing uncategorized products display as Lainnya.
+- Download invoices as PNG or paginated image-based A4 PDF, generated locally without internet. Data comes from the transaction snapshot. Existing WhatsApp/payment functions remain.
+- Updated service worker caches the new assets. Google Sheets is not connected yet.
 
-## Design
-CabinShop pink #D86A8D and purple #8E5B9E, sampled from the supplied logo. Floating controls and spring-like motion inspired by the MIT-licensed MaterialGlass Android exploration (https://github.com/Rahkeen/MaterialGlass), implemented independently with web CSS and JavaScript. Glass uses translucent surfaces, blur and highlights; it does not reproduce the Android AGSL shader.
+## Notes
+After deployment reload the site with internet access. If the home screen still shows an older icon, back up records first and refresh or reinstall the home-screen shortcut without clearing website storage.

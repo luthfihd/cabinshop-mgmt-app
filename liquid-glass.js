@@ -52,7 +52,7 @@
     const b = el.getBoundingClientRect(), w = Math.round(b.width), h = Math.round(b.height);
     if (Math.min(w, h) < 32 || el.hasAttribute('data-nolens')) return;   // terlalu kecil
     const r = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, Math.min(w, h) / 2);
-    const rim = Math.max(4, Math.min(44, Math.min(w, h) / 2.5)), S = 2 * 3.5 * rim; //S untuk parameter refraksi dan pembagi untuk lebar area refraksi di tepi kaca
+    const rim = Math.max(4, Math.min(44, Math.min(w, h) / 3.5)), S = 2 * 1.8 * rim; //S untuk parameter refraksi dan pembagi untuk lebar area refraksi di tepi kaca
     const url = makeMap(w, h, r, rim), img = new Image(); img.src = url;
     try { await img.decode(); } catch (e) { return; }                    // tunggu decode dulu
     if (!el._svg) {

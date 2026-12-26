@@ -21,7 +21,7 @@ module.exports=async(req,res)=>{
  if(b.action==='logout'){res.setHeader('Set-Cookie','__Host-cabinshop=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0');return res.status(200).json({ok:true})}
  if(!['read','write'].includes(b.action))return res.status(400).json({error:'Aksi tidak dikenal'});
  try{
-  const payload=JSON.stringify({action:b.action,revision:b.revision,db:b.action==='write'?b.db:undefined,at:Date.now(),nonce:crypto.randomBytes(18).toString('hex')});
+  const payload=JSON.stringify({action:b.action,schema:b.schema,revision:b.revision,db:b.action==='write'?b.db:undefined,operation:b.action==='write'?b.operation:undefined,at:Date.now(),nonce:crypto.randomBytes(18).toString('hex')});
   const upstream=await fetch(env.CABINSHOP_GAS_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload,signature:mac(payload)}),redirect:'follow',signal:AbortSignal.timeout(25000)});
   if(!upstream.ok)throw Error('upstream');const result=await upstream.json();if(!result.ok)return res.status(result.code===409?409:422).json({error:result.code===409?'Data berubah dari perangkat lain; muat ulang sebelum menyimpan.':result.code===403 ?'Autentikasi Apps Script ditolak (403).' :result.code===422&&typeof result.message==='string'&&result.message.length<=300?result.message:'Apps Script mengalami error (' + result.code + ').'});
   return res.status(200).json(result);

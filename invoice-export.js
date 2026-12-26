@@ -14,14 +14,14 @@
       lines.push(line);
     }return lines;
   }
-  function renderPages(t,store,rp,dateFmt,status,sub,total,mode){
+  function renderPages(t,store,rp,dateFmt,status,sub,total,mode,logo){
     const st=store||{}, measure=document.createElement('canvas').getContext('2d');
     const f=(size,bold)=>{measure.font=font(size,bold)};
-    f(26,true);const brand=wrap(measure,st.brand||'CabinShop',490);
-    f(20,false);const info=wrap(measure,[st.address,st.contact].filter(Boolean).join(' · '),490);
+    f(26,true);const brand=wrap(measure,st.brand||'CabinShop',380);
+    f(20,false);const info=wrap(measure,[st.address,st.contact].filter(Boolean).join(' · '),380);
     f(24,true);const customer=wrap(measure,t.customer||'Pelanggan umum',480);
     const headerHeight=275+Math.max(0,brand.length-1)*32+info.length*27+Math.max(0,customer.length-1)*30;
-    f(22,true);const rows=t.items.map(i=>({i,lines:wrap(measure,i.name,355)})).map(r=>({...r,h:Math.max(66,r.lines.length*29+28)}));
+    f(22,true);const rows=t.items.map(i=>({i,lines:wrap(measure,i.name+([i.color,i.size].filter(Boolean).length?' — '+[i.color,i.size].filter(Boolean).join(' / '):''),355)})).map(r=>({...r,h:Math.max(66,r.lines.length*29+28)}));
     f(20,false);const notes=wrap(measure,t.note?'Catatan: '+t.note:'',RIGHT-PAD),bank=wrap(measure,st.bank?'Pembayaran: '+st.bank:'',RIGHT-PAD);
     const footerH=310+(notes.length+bank.length)*27+((notes.length||bank.length)?24:0);
     const pages=[];
@@ -40,8 +40,9 @@
       const text=(v,x,y,size=22,bold=false,color='#392A3B',align='left')=>{ctx.font=font(size,bold);ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='top';ctx.fillText(String(v),x,y);};
       const line=y=>{ctx.fillStyle='#EBDDE8';ctx.fillRect(PAD,y,RIGHT-PAD,2)};
       let y=49;
-      brand.forEach(s=>{text(s,PAD,y,26,true,'#8E5B9E');y+=32});
-      info.forEach(s=>{text(s,PAD,y,20,false,'#766578');y+=27});
+      if(logo)ctx.drawImage(logo,PAD,49,78,78);
+      brand.forEach(s=>{text(s,PAD+(logo?92:0),y,26,true,'#8E5B9E');y+=32});
+      info.forEach(s=>{text(s,PAD+(logo?92:0),y,20,false,'#766578');y+=27});
       text('INVOICE',RIGHT,49,31,true,'#392A3B','right');text(t.no,RIGHT,92,21,false,'#766578','right');text(status(t),RIGHT,122,22,true,'#8E5B9E','right');
       y=Math.max(y,154)+17;line(y);y+=21;
       text('Ditagihkan kepada',PAD,y,19,false,'#766578');text('Tanggal invoice',RIGHT,y,19,false,'#766578','right');y+=27;
@@ -73,7 +74,8 @@
     });const xref=size;add('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');for(let i=1;i<offsets.length;i++)add(String(offsets[i]).padStart(10,'0')+' 00000 n \n');add('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');return new Blob(parts,{type:'application/pdf'});
   }
   async function exportFile(t,store,format,helpers){
-    const canvases=renderPages(t,store,helpers.rp,helpers.dateFmt,helpers.status,helpers.sub,helpers.total,format);
+    const logo=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('Logo invoice belum tersedia. Muat ulang aplikasi.'));img.src='./icons/logo-circle.png'});
+    const canvases=renderPages(t,store,helpers.rp,helpers.dateFmt,helpers.status,helpers.sub,helpers.total,format,logo);
     const blob=format==='png'?await new Promise((resolve,reject)=>canvases[0].toBlob(b=>b?resolve(b):reject(Error('Gambar tidak dapat dibuat')),'image/png')):makePDF(canvases);
     return new File([blob],t.no.replace(/[^\w-]/g,'_')+'.'+format,{type:blob.type});
   }

@@ -17,12 +17,10 @@ function doPost(e){
   const sheet=SpreadsheetApp.openById(id).getSheetByName('Database');if(!sheet)throw Error('missing schema');
   const old=read_(sheet), rev=hash_(JSON.stringify(old));
   if(req.action==='read')return reply_({ok:true,db:old,revision:rev});
+  if(req.schema!==7)inputError_('Versi aplikasi lama. Tutup dan buka ulang PWA untuk v7.');
   if(req.revision!==rev)return reply_({ok:false,code:409});
   const db=req.db;validate_(db);assertFixedTiers_(db);
-  const before=new Map(old.tx.map(t=>[t.id,t])),after=new Map(db.tx.map(t=>[t.id,t]));
-  // Prevent rewriting/deleting historical rows or retroactive price/cost edits.
-  for(const [key,t] of before){const n=after.get(key);if(!n)throw Error('missing historic record');const a=Object.assign({},t),b=Object.assign({},n);delete a.paid;delete b.paid;if(JSON.stringify(a)!==JSON.stringify(b))throw Error('snapshot mutation');if(t.paid===null?n.paid!==null:(n.paid===null||n.paid<t.paid))throw Error('payment mutation')}
-  if(db.counter<old.counter)throw Error('counter regression');
+  validateOperation_(old,db,req.operation,req.nonce);
   validateMasterLinks_(db);
   // A second read narrows the race with people typing directly in Sheets.
   if(hash_(JSON.stringify(read_(sheet)))!==rev)return reply_({ok:false,code:409});
@@ -51,14 +49,14 @@ function validate_(db){
  if(!obj(db)||!arr(db.products,5000)||!arr(db.tx,9500)||!arr(db.tiers,100)||!arr(db.resellers,1000)||!arr(db.promos,1000)||!num(db.counter)||!obj(db.settings)||!db.tiers.length||!['Retail','Normal'].includes(db.tiers[0])||!db.tiers.every(tier)||new Set(db.tiers).size!==db.tiers.length)fail();
  for(const k of ['brand','contact','address','bank'])if(!str(db.settings[k],2000))fail();
  const ids=new Set(), numbers=new Set();
- for(const p of db.products){if(!obj(p)||!key(p.id)||ids.has(p.id)||!str(p.name)||!str(p.sku)||!str(p.category)||!(p.brand==null||str(p.brand))||!num(p.cost)||!num(p.stock)||!obj(p.prices)||!num(p.prices[db.tiers[0]])||Object.keys(p.prices).some(k=>!tier(k)||!(p.prices[k]===null||num(p.prices[k]))))fail();ids.add(p.id)}
+ for(const p of db.products){if(!obj(p)||!key(p.id)||ids.has(p.id)||!str(p.name)||!str(p.sku)||!str(p.category)||!(p.brand==null||str(p.brand))||!(p.color==null||str(p.color,100))||!(p.size==null||str(p.size,100))||!num(p.cost)||!num(p.stock)||!obj(p.prices)||!num(p.prices[db.tiers[0]])||Object.keys(p.prices).some(k=>!tier(k)||!(p.prices[k]===null||num(p.prices[k]))))fail();ids.add(p.id)}
  ids.clear();
  for(const r of db.resellers){if(!obj(r)||!key(r.id)||ids.has(r.id)||!str(r.name)||!str(r.phone)||!db.tiers.includes(r.tier))fail();ids.add(r.id)}
  ids.clear();
  for(const p of db.promos){if(!obj(p)||!key(p.id)||ids.has(p.id)||!str(p.name)||!date(p.start)||!date(p.end)||p.end<p.start||!key(p.productId)||!tier(p.tier)||!num(p.price)||typeof p.active!=='boolean')fail();ids.add(p.id)}
  ids.clear();
- for(const t of db.tx){if(!obj(t)||!key(t.id)||ids.has(t.id)||!key(t.no)||numbers.has(t.no)||!str(t.customer)||!str(t.tier)||!date(t.date)||!arr(t.items,100)||!t.items.length||!num(t.discount)||!num(t.shipping)||!(t.paid===null||num(t.paid))||!str(t.note,2000)||JSON.stringify(t).length>45000)fail();ids.add(t.id);numbers.add(t.no);
-  for(const i of t.items){if(!obj(i)||!key(i.productId)||!str(i.name)||!str(i.sku)||!str(i.category)||!(i.brand==null||str(i.brand))||!num(i.qty)||i.qty<1||!num(i.price)||!num(i.cost)||!str(i.tier))fail()}
+ for(const t of db.tx){if(!obj(t)||!key(t.id)||ids.has(t.id)||!key(t.no)||numbers.has(t.no)||!str(t.customer)||!str(t.tier)||!date(t.date)||!arr(t.items,100)||!t.items.length||!num(t.discount)||!num(t.shipping)||!(t.paid===null||num(t.paid))||!str(t.note,2000)||!(t.voided===undefined||typeof t.voided==='boolean')||JSON.stringify(t).length>45000)fail();ids.add(t.id);numbers.add(t.no);
+  for(const i of t.items){if(!obj(i)||!key(i.productId)||!str(i.name)||!str(i.sku)||!str(i.category)||!(i.brand==null||str(i.brand))||!(i.color==null||str(i.color,100))||!(i.size==null||str(i.size,100))||!num(i.qty)||i.qty<1||!num(i.price)||!num(i.cost)||!str(i.tier))fail()}
   let s=t.items.reduce((n,i)=>n+i.qty*i.price,0),c=t.items.reduce((n,i)=>n+i.qty*i.cost,0);if(!num(s)||!num(c)||t.discount>s||!num(s-t.discount+t.shipping)||(t.paid!==null&&t.paid>s-t.discount+t.shipping))fail()
  }
 }
@@ -112,21 +110,27 @@ function validateMasterLinks_(db){
  for(const r of db.resellers)if(!r.name||!tiers.has(r.tier))inputError_('Reseller memiliki nama kosong atau kategori harga yang tidak ada.');
  for(const p of db.promos)if(!p.name||!(p.productId==='all'||products.has(p.productId))||!(p.tier==='Semua'||tiers.has(p.tier)))inputError_('Promo merujuk produk atau kategori harga yang tidak ada.');
 }
-function read_(sheet,legacy=false){
+const EXTRA_HEADERS_=['Warna','Ukuran','Audit Sebelum','Audit Sesudah'];
+function read_(sheet,legacy=false,version=7){
  const width=sheet.getLastColumn(),height=sheet.getLastRow();
  if(width===14)inputError_('Database v4. Jalankan migrasi v5 terlebih dahulu.');
  if(width<20||width>119||height<2||height>10001)inputError_('Ukuran Database tidak sesuai.');
- const rows=sheet.getRange(1,1,height,width).getValues(),tiers=tierList_(rows[0],legacy),tz=sheet.getParent().getSpreadsheetTimeZone();
- const db={products:[],tx:[],tiers,resellers:[],promos:[],counter:0,settings:null}, ids={produk:new Set(),reseller:new Set(),promo:new Set()};let cfg=null;
+ const rows=sheet.getRange(1,1,height,width).getValues(),tiers=tierList_(version===7&&!legacy?rows[0].slice(0,23):rows[0],legacy),tz=sheet.getParent().getSpreadsheetTimeZone();
+ if(version===7&&!legacy&&(width!==27||EXTRA_HEADERS_.some((h,i)=>rows[0][23+i]!==h)))inputError_('Jalankan initializeCabinShopV7 sebelum menggunakan aplikasi v7.');
+ const db={products:[],tx:[],tiers,resellers:[],promos:[],counter:0,settings:null}, ids={produk:new Set(),reseller:new Set(),promo:new Set()};let cfg=null;if(version===7&&!legacy)db.audit=[];
  for(let n=1;n<rows.length;n++){
   const r=rows[n],row=n+1;if(r.every(blank_))continue;
   const kind=text_(r[0]);
-  if(kind==='transaksi'){
+  if(kind==='audit'&&version===7&&!legacy){
+   const a=parseJson_(r[13],row);a.before=blank_(r[25])?null:parseJson_(r[25],row);a.after=blank_(r[26])?null:parseJson_(r[26],row);
+   if(a.id!==text_(r[1])||a.no!==text_(r[2])||a.action!==text_(r[3]))inputError_('Audit Log berubah di baris '+row+'.');db.audit.push(a);continue
+  }
+  if(kind==='transaksi'||(kind==='void'&&version===7&&!legacy)){
    const t=parseJson_(r[13],row);
    if(!t||!Array.isArray(t.items)||!t.items.length)inputError_('Snapshot transaksi tidak valid di baris '+row+'.');
    // Historical snapshots are untouched; visible financial totals must agree.
    const q=t.items.reduce((a,i)=>a+i.qty,0),s=t.items.reduce((a,i)=>a+i.qty*i.price,0),c=t.items.reduce((a,i)=>a+i.qty*i.cost,0),v=s-t.discount;
-   if(text_(r[1])!==t.id||text_(r[2])!==t.no||dateCell_(r[5],tz,row,'Tanggal')!==t.date||r[6]!==q||r[10]!==v||r[11]!==v-c||(!blank_(r[12])?r[12]:null)!==t.paid)inputError_('Riwayat transaksi di baris '+row+' berubah. Pulihkan dari backup; jangan edit baris transaksi.')
+   if(text_(r[1])!==t.id||text_(r[2])!==t.no||dateCell_(r[5],tz,row,'Tanggal')!==t.date||Boolean(t.voided)!==(kind==='void')||(kind==='void'?![6,10,11,12].every(j=>blank_(r[j])):r[6]!==q||r[10]!==v||r[11]!==v-c||(!blank_(r[12])?r[12]:null)!==t.paid))inputError_('Riwayat transaksi di baris '+row+' berubah. Pulihkan dari backup; jangan edit baris transaksi.')
    db.tx.push(t);continue
   }
   if(kind==='konfigurasi'){
@@ -143,7 +147,7 @@ function read_(sheet,legacy=false){
    if(!CATEGORIES_.includes(category))inputError_('Database baris '+row+': kategori produk tidak valid.');
    const prices={[tiers[0]]:number_(r[7],row,'Harga jual',false)};
    for(let j=1;j<tiers.length;j++)prices[tiers[j]]=number_(r[19+j],row,'Harga '+tiers[j],true);
-   db.products.push({id,name,sku,category,brand:text_(r[4]),cost:number_(r[8],row,'Harga modal',false),stock:number_(r[9],row,'Stok',false),prices})
+   db.products.push({id,name,sku,category,brand:text_(r[4]),cost:number_(r[8],row,'Harga modal',false),stock:number_(r[9],row,'Stok',false),prices,...(version===7&&!legacy?{color:category==='Baju'?text_(r[23]):'',size:category==='Baju'?text_(r[24]):''}:{})})
   }else if(kind==='reseller'){
    db.resellers.push({id,name,phone:text_(r[19]),tier:requiredText_(r[15],row,'Kategori harga')})
   }else{
@@ -154,19 +158,20 @@ function read_(sheet,legacy=false){
    db.promos.push({id,name,start:dateCell_(r[5],tz,row,'Tanggal mulai'),end:dateCell_(r[16],tz,row,'Akhir promo'),productId:requiredText_(r[17],row,'ID produk promo'),tier:requiredText_(r[15],row,'Kategori harga'),price:number_(r[7],row,'Harga jual promo',false),active})
   }
  }
- if(!cfg||cfg.schema!==(legacy?5:6)||typeof cfg.historySeal!=='string')inputError_('Konfigurasi database belum versi yang sesuai. Jalankan initializeCabinShopV6.');
+ if(!cfg||cfg.schema!==(legacy?5:version)||typeof cfg.historySeal!=='string')inputError_('Konfigurasi database belum versi yang sesuai. Jalankan initializeCabinShopV7.');
  if(cfg.historySeal!==historySeal_(db.tx))inputError_('Snapshot riwayat transaksi berubah atau hilang. Pulihkan dari backup; jangan lanjut menyimpan.');
+ if(version===7&&!legacy&&cfg.auditSeal!==hash_(JSON.stringify(db.audit)))inputError_('Audit Log berubah atau hilang. Pulihkan dari backup.');
  db.counter=cfg.counter;db.settings=cfg.settings;
  try{validate_(db)}catch(e){inputError_('Data master tidak valid: cek ID, harga, kategori harga, tanggal promo, dan kolom wajib.')}
  validateMasterLinks_(db);if(!legacy)assertFixedTiers_(db);return db
 }
 function masterMatrix_(db){
- const headers=[...BASE_HEADERS_,...db.tiers.slice(1).map(t=>PRICE_PREFIX_+t)],w=headers.length;
- tierList_(headers);
+ const headers=[...BASE_HEADERS_,...db.tiers.slice(1).map(t=>PRICE_PREFIX_+t),...EXTRA_HEADERS_],w=headers.length;
+ tierList_(headers.slice(0,23));
  const fill=(values)=>{const r=Array(w).fill('');for(const [j,v] of Object.entries(values))r[Number(j)]=v===null?'':v;return r};
  const rows=[headers];
  for(const p of db.products){
-  const r=fill({0:'produk',1:p.id,2:p.name,3:p.category,4:p.brand||'',7:p.prices.Normal,8:p.cost,9:p.stock,13:JSON.stringify(p),14:p.sku});
+  const r=fill({0:'produk',1:p.id,2:p.name,3:p.category,4:p.brand||'',7:p.prices.Normal,8:p.cost,9:p.stock,13:JSON.stringify(p),14:p.sku,23:p.color||'',24:p.size||''});
   for(let j=1;j<db.tiers.length;j++)r[19+j]=p.prices[db.tiers[j]]??'';
   rows.push(r)
  }
@@ -174,8 +179,10 @@ function masterMatrix_(db){
  const history=legacyRows_({...db,products:[]}).filter(r=>r[0]==='transaksi');
  // legacyRows_ already escaped text; copy its safe values without second escaping.
  const workRows=rows.map(r=>r.map(safe_));
- for(const r of history)workRows.push([...r,...Array(w-14).fill('')]);
- workRows.push(fill({0:'konfigurasi',1:'config',2:'Pengaturan',13:JSON.stringify({schema:6,historySeal:historySeal_(db.tx),counter:db.counter,settings:db.settings})}).map(safe_));
+ for(let j=0;j<history.length;j++){const t=db.tx[j],r=[...history[j],...Array(w-14).fill('')];if(t.voided){r[0]='void';for(const k of [6,10,11,12])r[k]=''}r[23]=safe_([...new Set(t.items.map(i=>i.color).filter(Boolean))].join(', '));r[24]=safe_([...new Set(t.items.map(i=>i.size).filter(Boolean))].join(', '));workRows.push(r)}
+ for(const a of db.audit||[]){const {before,after,...meta}=a;workRows.push(fill({0:'audit',1:a.id,2:a.no,3:a.action,4:a.reason,5:a.at,13:JSON.stringify(meta),25:before?JSON.stringify(before):'',26:after?JSON.stringify(after):''}).map(safe_))}
+
+ workRows.push(fill({0:'konfigurasi',1:'config',2:'Pengaturan',13:JSON.stringify({schema:7,historySeal:historySeal_(db.tx),auditSeal:hash_(JSON.stringify(db.audit||[])),counter:db.counter,settings:db.settings})}).map(safe_));
  return workRows
 }
 function writeMaster_(sheet,db){
@@ -222,38 +229,60 @@ function sheetV6_(){
 function backupV6_(ss,sheet,prefix){
  const backup=sheet.copyTo(ss);backup.setName(prefix+' '+Utilities.formatDate(new Date(),ss.getSpreadsheetTimeZone(),'yyyyMMdd-HHmmss'));return backup
 }
-function initializeCabinShopV6(){
+function initializeCabinShopV7(){
  const lock=LockService.getScriptLock();lock.waitLock(15000);
  try{
-  const {ss,sheet}=sheetV6_();
-  let old;
-  try{const db=read_(sheet);console.log('V6 sudah aktif. Produk: '+db.products.length+', transaksi: '+db.tx.length);return}catch(e){old=read_(sheet,true)}
-  const db=convertV5_(old);
-  const paidCount=markConfirmedHistorical_(db);
+  const {ss,sheet}=sheetV6_();let old;
+  if(sheet.getLastColumn()===27){old=read_(sheet);ensureAuditView_(ss);console.log('V7 sudah aktif. Transaksi: '+old.tx.length);return}
+  old=read_(sheet,false,6);
+  if(ss.getSheetByName('Audit Log'))throw Error('Tab Audit Log sudah ada. Ubah namanya dulu agar tidak tertimpa.');
+  const db={...old,audit:[],products:old.products.map(p=>({...p,color:'',size:''}))};
   validate_(db);masterMatrix_(db);
-  const backup=backupV6_(ss,sheet,'Backup v5');
+  const backup=backupV6_(ss,sheet,'Backup v6');
   writeMaster_(sheet,db);SpreadsheetApp.flush();
-  const saved=read_(sheet);if(historySeal_(saved.tx)!==historySeal_(db.tx)||saved.products.length!==old.products.length)throw Error('Verifikasi migrasi gagal; gunakan backup dan jangan deploy.');
-  sheet.setFrozenRows(1);sheet.hideColumns(14);sheet.getRange('U1:W1').setBackground('#8f5b9f').setFontColor('#ffffff').setFontWeight('bold');
-  sheet.getRange('H1').setNote('Harga Normal; harga khusus di U:W. Jangan ubah nama header.');
-  sheet.getRange('A1').setNote('Edit hanya produk dan promo. Jangan ubah transaksi/konfigurasi. Daftar reseller dihapus.');
-  console.log('MIGRASI V6 BERHASIL. Produk: '+saved.products.length+', transaksi: '+saved.tx.length+'; LUNAS historis: '+paidCount+'; backup: '+backup.getName());
+  const saved=read_(sheet);if(historySeal_(saved.tx)!==historySeal_(old.tx)||saved.products.length!==old.products.length)throw Error('Verifikasi gagal; pulihkan backup.');
+  sheet.setFrozenRows(1);sheet.hideColumns(14);sheet.getRange('X1:AA1').setBackground('#8f5b9f').setFontColor('#ffffff').setFontWeight('bold');
+  sheet.getRange('A1').setNote('Edit hanya produk dan promo. Transaksi, void, audit dan konfigurasi dikelola PWA.');
+  ensureAuditView_(ss);
+  console.log('MIGRASI V7 BERHASIL. Produk: '+saved.products.length+', transaksi: '+saved.tx.length+'; backup: '+backup.getName());
  }finally{lock.releaseLock()}
 }
-function markConfirmedHistorical_(db){
- const expected=68,historical=db.tx.filter(t=>t.historical===true&&/^legacy-\d+$/.test(t.id));
- if(historical.length!==expected)throw Error('Jumlah transaksi historis '+historical.length+' bukan '+expected+'. Tidak ada pembayaran diubah.');
- for(const t of historical)t.paid=t.items.reduce((n,i)=>n+i.qty*i.price,0)-t.discount+t.shipping;
- return expected
+function ensureAuditView_(ss){
+ if(ss.getSheetByName('Audit Log'))return;
+ const view=ss.insertSheet('Audit Log');view.getRange('A1:G1').setValues([['ID','Invoice','Aksi','Alasan','Waktu','Sebelum','Sesudah']]);view.setFrozenRows(1);
+ view.getRange('A2').setFormula('=IFERROR(FILTER(CHOOSECOLS(Database!A2:AA,2,3,4,5,6,26,27),Database!A2:A="audit"),"")');
 }
-function markHistoricalPaid(){
- // Idempotent recovery action if v6 was installed before owner confirmation.
- const lock=LockService.getScriptLock();lock.waitLock(15000);
- try{
-  const {ss,sheet}=sheetV6_(),db=read_(sheet),before=historySeal_(db.tx),count=markConfirmedHistorical_(db);
-  if(before===historySeal_(db.tx)){console.log('Semua '+count+' transaksi historis sudah LUNAS.');return}
-  const backup=backupV6_(ss,sheet,'Backup pembayaran');validate_(db);writeMaster_(sheet,db);SpreadsheetApp.flush();
-  if(historySeal_(read_(sheet).tx)!==historySeal_(db.tx))throw Error('Verifikasi pembayaran gagal; gunakan backup.');
-  console.log('LUNAS: '+count+' catatan historis; backup: '+backup.getName())
- }finally{lock.releaseLock()}
+function sameJSON_(a,b){return JSON.stringify(a)===JSON.stringify(b)}
+function stockQty_(t){const q=new Map();if(t&&!t.voided&&!t.historical)for(const i of t.items)q.set(i.productId,(q.get(i.productId)||0)+i.qty);return q}
+function validateOperation_(old,db,op,nonce){
+ const fail=msg=>inputError_(msg||'Perubahan transaksi tidak valid.');
+ const before=new Map(old.tx.map(t=>[t.id,t])),after=new Map(db.tx.map(t=>[t.id,t]));
+ for(const id of before.keys())if(!after.has(id))fail('Transaksi tidak boleh dihapus. Gunakan Void.');
+ const changed=db.tx.filter(t=>!sameJSON_(t,before.get(t.id)));
+ db.audit=old.audit||[];
+ if(!op){if(changed.length||old.counter!==db.counter)fail();return}
+ if(!['create','edit','void','restore','payment'].includes(op.kind)||typeof op.id!=='string'||changed.length!==1||changed[0].id!==op.id)fail('Satu aksi untuk satu transaksi.');
+ const b=before.get(op.id)||null,a=after.get(op.id),kind=op.kind,reason=String(op.reason||'').trim();
+ if(reason.length>250||(['edit','void','restore'].includes(kind)&&!reason))fail('Alasan wajib diisi (maksimum 250 karakter).');
+ if(kind==='create'){
+  if(b||a.historical||a.voided||db.counter!==old.counter+1||a.no!=='INV-'+a.date.slice(0,7).replace('-','')+'-'+String(db.counter).padStart(4,'0'))fail();
+ }else{
+  if(!b||db.counter!==old.counter||a.no!==b.no||a.historical!==b.historical||!sameJSON_(a.store,b.store))fail();
+  if(kind==='void'||kind==='restore'){
+   if(Boolean(b.voided)===(kind==='void')||a.voided!==(kind==='void'))fail();
+   const x={...b},y={...a};delete x.voided;delete y.voided;if(!sameJSON_(x,y))fail();
+  }else if(kind==='payment'){
+   if(b.voided||b.paid===null||a.paid<=b.paid)fail();
+   const x={...b},y={...a};delete x.paid;delete y.paid;if(!sameJSON_(x,y))fail();
+  }else if(b.voided||a.voided)fail();
+ }
+ if(!sameJSON_(old.settings,db.settings)||!sameJSON_(old.promos,db.promos)||!sameJSON_(old.tiers,db.tiers)||old.products.length!==db.products.length)fail();
+ const masters=new Map(old.products.map(p=>[p.id,p])),q0=stockQty_(b),q1=stockQty_(a);
+ for(const id of new Set([...q0.keys(),...q1.keys()]))if(!masters.has(id)&&q0.get(id)!==q1.get(id))fail('SKU transaksi tidak tersedia di master.');
+ for(const p of db.products){const prev=masters.get(p.id);if(!prev)fail();const x={...prev},y={...p};delete x.stock;delete y.stock;if(!sameJSON_(x,y)||p.stock!==prev.stock+(q0.get(p.id)||0)-(q1.get(p.id)||0))fail('Stok tidak mencukupi atau perubahan stok tidak cocok.')}
+ if(kind==='create'||kind==='edit')for(const i of a.items){
+  const snap=b&&b.items.find(j=>j.productId===i.productId&&j.cost===i.cost&&j.name===i.name&&j.sku===i.sku&&j.category===i.category&&(j.brand||'')===(i.brand||'')&&(j.color||'')===(i.color||'')&&(j.size||'')===(i.size||''));
+  const p=masters.get(i.productId);if(!snap&&(!p||i.cost!==p.cost||i.name!==p.name||i.sku!==p.sku||i.category!==p.category||(i.brand||'')!==(p.brand||'')||(i.color||'')!==(p.color||'')||(i.size||'')!==(p.size||'')))fail('Snapshot produk tidak sesuai master.');
+ }
+ db.audit=[...db.audit,{id:'audit-'+nonce,no:a.no,txId:a.id,action:kind,reason:reason||({create:'Transaksi baru',payment:'Catat pembayaran'}[kind]||''),at:new Date().toISOString(),actor:'Akun CabinShop',before:b,after:a}];
 }

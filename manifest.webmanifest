@@ -2,7 +2,7 @@
   "id": "./",
   "name": "CabinShop",
   "short_name": "CabinShop",
-  "description": "Pengelolaan penjualan, reseller, promo dan invoice CabinShop.",
+  "description": "Pengelolaan penjualan, harga, promo dan invoice CabinShop.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

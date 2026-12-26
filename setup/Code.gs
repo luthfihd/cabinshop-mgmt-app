@@ -9,7 +9,7 @@ function doPost(e){
  let lock;
  try{
   const props=PropertiesService.getScriptProperties(),secret=props.getProperty('BRIDGE_SECRET'),id=props.getProperty('SHEET_ID');
-  if(!secret||secret.length<32||!id||!e.postData||e.postData.contents.length>2200000)return reply_({ok:false,code:403});
+  if(!secret||secret.length<32||!id||!e||!e.postData||e.postData.contents.length>2200000){console.warn('E01: Konfigurasi atau POST tidak valid');return reply_({ok:false,code:403})}
   const envelope=JSON.parse(e.postData.contents);if(typeof envelope.payload!=='string'||!eq_(hex_(Utilities.computeHmacSha256Signature(envelope.payload,secret,Utilities.Charset.UTF_8)),envelope.signature))return reply_({ok:false,code:403});
   const req=JSON.parse(envelope.payload);if(!Number.isFinite(req.at)||Math.abs(Date.now()-req.at)>120000||!/^[a-f0-9]{36}$/.test(req.nonce)||!['read','write'].includes(req.action))return reply_({ok:false,code:403});
   lock=LockService.getScriptLock();if(!lock.tryLock(15000))return reply_({ok:false,code:409});
@@ -23,16 +23,21 @@ function doPost(e){
   // Prevent rewriting/deleting historical rows or retroactive price/cost edits.
   for(const [key,t] of before){const n=after.get(key);if(!n)throw Error('missing historic record');const a=Object.assign({},t),b=Object.assign({},n);delete a.paid;delete b.paid;if(JSON.stringify(a)!==JSON.stringify(b))throw Error('snapshot mutation');if(t.paid===null?n.paid!==null:(n.paid===null||n.paid<t.paid))throw Error('payment mutation')}
   if(db.counter<old.counter)throw Error('counter regression');
-  const matrix=rows_(db);if(matrix.length>10000)throw Error('capacity');
-  const count=Math.max(sheet.getLastRow()-1,matrix.length);
-  if(sheet.getMaxRows()<count+1)sheet.insertRowsAfter(sheet.getMaxRows(),count+1-sheet.getMaxRows());
-  while(matrix.length<count)matrix.push(Array(14).fill(''));
-  if(count)sheet.getRange(2,1,count,14).setValues(matrix);
+  validateMasterLinks_(db);
+  // A second read narrows the race with people typing directly in Sheets.
+  if(hash_(JSON.stringify(read_(sheet)))!==rev)return reply_({ok:false,code:409});
+  writeMaster_(sheet,db);
   SpreadsheetApp.flush();
-  return reply_({ok:true,revision:hash_(JSON.stringify(read_(sheet)))});
- }catch(err){return reply_({ok:false,code:422})}finally{if(lock&&lock.hasLock())lock.releaseLock()}
+  const saved=read_(sheet);
+  return reply_({ok:true,revision:hash_(JSON.stringify(saved)),db:saved});
+ }catch(err){
+  if(err&&err.name==='SheetInputError'){console.warn(err.message);return reply_({ok:false,code:422,message:err.message})}
+  console.error('CabinShop bridge exception: '+(err&&err.name||'Error'));
+  return reply_({ok:false,code:422})
+ }finally{if(lock&&lock.hasLock())lock.releaseLock()}
 }
-function read_(sheet){
+
+function legacyRead_(sheet){
  if(sheet.getRange('A1').getValue()!=='Jenis'||sheet.getRange('N1').getValue()!=='Snapshot JSON')throw Error('schema');
  const db={products:[],tx:[]};let config=null;
  if(sheet.getLastRow()<2)throw Error('empty schema');
@@ -58,9 +63,162 @@ function validate_(db){
  }
 }
 function safe_(v){return typeof v==='string'&&/^[=+@\-\t\r]/.test(v)?"'"+v:v}
-function rows_(db){
+function legacyRows_(db){
  const rows=db.products.map(p=>['produk',p.id,p.name,p.category,p.brand||'','',null,p.prices.Retail,p.cost,p.stock,null,null,null,JSON.stringify(p)]);
  for(const t of db.tx){const q=t.items.reduce((a,i)=>a+i.qty,0),s=t.items.reduce((a,i)=>a+i.qty*i.price,0),c=t.items.reduce((a,i)=>a+i.qty*i.cost,0),v=s-t.discount;
  rows.push(['transaksi',t.id,t.no,[...new Set(t.items.map(i=>i.category))].join(', '),[...new Set(t.items.map(i=>i.brand||''))].join(', '),t.date,q,t.items.length===1?t.items[0].price:null,t.items.length===1?t.items[0].cost:null,null,v,v-c,t.paid,JSON.stringify(t)])}
  rows.push(['konfigurasi','config','Pengaturan','','','',null,null,null,null,null,null,null,JSON.stringify({tiers:db.tiers,resellers:db.resellers,promos:db.promos,counter:db.counter,settings:db.settings})]);return rows.map(r=>r.map(v=>v===null?'':safe_(v)))
+}
+
+// V5: human-editable masters in the SAME Database tab. A:M retain report layout.
+// N remains the protected-by-checksum history source; O:T are editable master fields.
+const BASE_HEADERS_=['Jenis','ID','Nama / Invoice','Kategori','Brand','Tanggal','Qty','Harga jual','Harga modal','Stok','Omzet','Laba kotor','Dibayar','Snapshot JSON','SKU','Kategori harga','Akhir promo','ID produk promo','Promo aktif','Kontak reseller'];
+const PRICE_PREFIX_='Harga: ';
+const CATEGORIES_=['Parfum','Baju','Bulu Mata','Kuku Palsu','Tas','Lainnya'];
+function inputError_(msg){const e=new Error(msg);e.name='SheetInputError';throw e}
+function blank_(x){return x===''||x===null||x===undefined}
+function text_(x){return blank_(x)?'':String(x).trim()}
+function number_(x,row,label,optional){
+ if(blank_(x)){if(optional)return null;inputError_('Database baris '+row+': isi '+label+'.')}
+ const n=typeof x==='number'?x:(typeof x==='string'&&/^\d+$/.test(x.trim())?Number(x.trim()):NaN);
+ if(!Number.isSafeInteger(n)||n<0||n>1000000000000)inputError_('Database baris '+row+': '+label+' harus angka bulat nonnegatif.');
+ return n
+}
+function dateCell_(x,tz,row,label){
+ const s=x instanceof Date?Utilities.formatDate(x,tz,'yyyy-MM-dd'):text_(x);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||isNaN(Date.parse(s))||new Date(s+'T00:00:00Z').toISOString().slice(0,10)!==s)inputError_('Database baris '+row+': '+label+' harus tanggal YYYY-MM-DD.');
+ return s
+}
+function requiredText_(x,row,label){const v=text_(x);if(!v)inputError_('Database baris '+row+': isi '+label+'.');return v}
+function idCell_(x,row,fallback){const v=text_(x)||fallback;if(!/^[A-Za-z0-9_-]{1,100}$/.test(v))inputError_('Database baris '+row+': ID tidak valid.');return v}
+function tierList_(headers){
+ if(headers.length<20||BASE_HEADERS_.some((h,i)=>headers[i]!==h))inputError_('Header Database tidak sesuai. Jangan ubah kolom A:T.');
+ const tiers=['Retail'],seen=new Set(['retail','semua']);
+ for(let j=20;j<headers.length;j++){
+  const h=headers[j];if(typeof h!=='string'||!h.startsWith(PRICE_PREFIX_))inputError_('Kolom harga tambahan harus bernama Harga: Nama reseller.');
+  const t=h.slice(PRICE_PREFIX_.length).trim(),k=t.toLowerCase();
+  if(!t||t.length>100||seen.has(k)||['__proto__','constructor','prototype'].includes(t))inputError_('Nama kategori harga tidak valid atau duplikat.');
+  tiers.push(t);seen.add(k)
+ }
+ if(tiers.length>100)inputError_('Maksimum 100 kategori harga.');
+ return tiers
+}
+function historySeal_(tx){return hash_(JSON.stringify([...tx].sort((a,b)=>a.id.localeCompare(b.id))))}
+function parseJson_(value,row){if(typeof value!=='string')inputError_('Snapshot Database hilang di baris '+row+'.');try{return JSON.parse(value)}catch(e){inputError_('Snapshot Database rusak di baris '+row+'.')}}
+function validateMasterLinks_(db){
+ const products=new Set(db.products.map(p=>p.id)), skus=new Set(),tiers=new Set(db.tiers);
+ for(const p of db.products){if(!p.name||!p.sku||!CATEGORIES_.includes(p.category))inputError_('Produk harus punya nama, SKU, dan kategori yang valid.');const sku=p.sku.trim().toLowerCase();if(skus.has(sku))inputError_('SKU produk duplikat. Gunakan SKU unik.');skus.add(sku)}
+ for(const r of db.resellers)if(!r.name||!tiers.has(r.tier))inputError_('Reseller memiliki nama kosong atau kategori harga yang tidak ada.');
+ for(const p of db.promos)if(!p.name||!(p.productId==='all'||products.has(p.productId))||!(p.tier==='Semua'||tiers.has(p.tier)))inputError_('Promo merujuk produk atau kategori harga yang tidak ada.');
+}
+function read_(sheet){
+ const width=sheet.getLastColumn(),height=sheet.getLastRow();
+ if(width===14)inputError_('Jalankan initializeBidirectionalSync sekali dari editor Apps Script.');
+ if(width<20||width>119||height<2||height>10001)inputError_('Ukuran Database tidak sesuai.');
+ const rows=sheet.getRange(1,1,height,width).getValues(),tiers=tierList_(rows[0]),tz=sheet.getParent().getSpreadsheetTimeZone();
+ const db={products:[],tx:[],tiers,resellers:[],promos:[],counter:0,settings:null}, ids={produk:new Set(),reseller:new Set(),promo:new Set()};let cfg=null;
+ for(let n=1;n<rows.length;n++){
+  const r=rows[n],row=n+1;if(r.every(blank_))continue;
+  const kind=text_(r[0]);
+  if(kind==='transaksi'){
+   const t=parseJson_(r[13],row);
+   if(!t||!Array.isArray(t.items)||!t.items.length)inputError_('Snapshot transaksi tidak valid di baris '+row+'.');
+   // Historical snapshots are untouched; visible financial totals must agree.
+   const q=t.items.reduce((a,i)=>a+i.qty,0),s=t.items.reduce((a,i)=>a+i.qty*i.price,0),c=t.items.reduce((a,i)=>a+i.qty*i.cost,0),v=s-t.discount;
+   if(text_(r[1])!==t.id||text_(r[2])!==t.no||dateCell_(r[5],tz,row,'Tanggal')!==t.date||r[6]!==q||r[10]!==v||r[11]!==v-c||(!blank_(r[12])?r[12]:null)!==t.paid)inputError_('Riwayat transaksi di baris '+row+' berubah. Pulihkan dari backup; jangan edit baris transaksi.')
+   db.tx.push(t);continue
+  }
+  if(kind==='konfigurasi'){
+   if(cfg)inputError_('Baris konfigurasi duplikat.');cfg=parseJson_(r[13],row);continue
+  }
+  if(!Object.prototype.hasOwnProperty.call(ids,kind))inputError_('Database baris '+row+': Jenis harus produk, reseller, promo, transaksi, atau konfigurasi.');
+  const name=requiredText_(r[2],row,'Nama'),sku=kind==='produk'?requiredText_(r[14],row,'SKU'):'';
+  // IDs for new rows are stable across reads; persisted on the next confirmed PWA save.
+  const basis=kind==='produk'?sku.toLowerCase():[name,text_(r[15]),r[5] instanceof Date?Utilities.formatDate(r[5],tz,'yyyy-MM-dd'):text_(r[5]),text_(r[17])].join('|');
+  const id=idCell_(r[1],row,kind+'-sheet-'+hash_(basis).slice(0,24));
+  if(ids[kind].has(id))inputError_('Database baris '+row+': ID duplikat.');ids[kind].add(id);
+  if(kind==='produk'){
+   const category=requiredText_(r[3],row,'Kategori');
+   if(!CATEGORIES_.includes(category))inputError_('Database baris '+row+': kategori produk tidak valid.');
+   const prices={Retail:number_(r[7],row,'Harga jual',false)};
+   for(let j=1;j<tiers.length;j++)prices[tiers[j]]=number_(r[19+j],row,'Harga '+tiers[j],true);
+   db.products.push({id,name,sku,category,brand:text_(r[4]),cost:number_(r[8],row,'Harga modal',false),stock:number_(r[9],row,'Stok',false),prices})
+  }else if(kind==='reseller'){
+   db.resellers.push({id,name,phone:text_(r[19]),tier:requiredText_(r[15],row,'Kategori harga')})
+  }else{
+   const flag=r[18],word=text_(flag).toLowerCase();let active;
+   if(flag===true||['true','aktif','ya','1'].includes(word))active=true;
+   else if(flag===false||['false','nonaktif','tidak','0'].includes(word))active=false;
+   else inputError_('Database baris '+row+': Promo aktif harus TRUE/FALSE.');
+   db.promos.push({id,name,start:dateCell_(r[5],tz,row,'Tanggal mulai'),end:dateCell_(r[16],tz,row,'Akhir promo'),productId:requiredText_(r[17],row,'ID produk promo'),tier:requiredText_(r[15],row,'Kategori harga'),price:number_(r[7],row,'Harga jual promo',false),active})
+  }
+ }
+ if(!cfg||cfg.schema!==5||typeof cfg.historySeal!=='string')inputError_('Konfigurasi v5 tidak ditemukan atau rusak.');
+ if(cfg.historySeal!==historySeal_(db.tx))inputError_('Snapshot riwayat transaksi berubah atau hilang. Pulihkan dari backup; jangan lanjut menyimpan.');
+ db.counter=cfg.counter;db.settings=cfg.settings;
+ try{validate_(db)}catch(e){inputError_('Data master tidak valid: cek ID, harga, kategori harga, tanggal promo, dan kolom wajib.')}
+ validateMasterLinks_(db);return db
+}
+function masterMatrix_(db){
+ const headers=[...BASE_HEADERS_,...db.tiers.slice(1).map(t=>PRICE_PREFIX_+t)],w=headers.length;
+ tierList_(headers);
+ const fill=(values)=>{const r=Array(w).fill('');for(const [j,v] of Object.entries(values))r[Number(j)]=v===null?'':v;return r};
+ const rows=[headers];
+ for(const p of db.products){
+  const r=fill({0:'produk',1:p.id,2:p.name,3:p.category,4:p.brand||'',7:p.prices.Retail,8:p.cost,9:p.stock,13:JSON.stringify(p),14:p.sku});
+  for(let j=1;j<db.tiers.length;j++)r[19+j]=p.prices[db.tiers[j]]??'';
+  rows.push(r)
+ }
+ for(const r of db.resellers)rows.push(fill({0:'reseller',1:r.id,2:r.name,15:r.tier,19:r.phone,13:JSON.stringify(r)}));
+ for(const p of db.promos)rows.push(fill({0:'promo',1:p.id,2:p.name,5:p.start,7:p.price,15:p.tier,16:p.end,17:p.productId,18:p.active,13:JSON.stringify(p)}));
+ const history=legacyRows_({...db,products:[]}).filter(r=>r[0]==='transaksi');
+ // legacyRows_ already escaped text; copy its safe values without second escaping.
+ const workRows=rows.map(r=>r.map(safe_));
+ for(const r of history)workRows.push([...r,...Array(w-14).fill('')]);
+ workRows.push(fill({0:'konfigurasi',1:'config',2:'Pengaturan',13:JSON.stringify({schema:5,historySeal:historySeal_(db.tx),counter:db.counter,settings:db.settings})}).map(safe_));
+ return workRows
+}
+function writeMaster_(sheet,db){
+ const matrix=masterMatrix_(db);if(matrix.length>10001)inputError_('Database melebihi kapasitas.');
+ const rows=Math.max(sheet.getLastRow(),matrix.length),cols=Math.max(sheet.getLastColumn(),matrix[0].length);
+ if(sheet.getMaxRows()<rows)sheet.insertRowsAfter(sheet.getMaxRows(),rows-sheet.getMaxRows());
+ if(sheet.getMaxColumns()<cols)sheet.insertColumnsAfter(sheet.getMaxColumns(),cols-sheet.getMaxColumns());
+ for(const row of matrix)while(row.length<cols)row.push('');
+ while(matrix.length<rows)matrix.push(Array(cols).fill(''));
+ // One rectangular write keeps master, stock, and history in the same operation.
+ sheet.getRange(1,1,rows,cols).setValues(matrix);
+}
+function initializeBidirectionalSync(){
+ const lock=LockService.getScriptLock();lock.waitLock(15000);
+ try{
+  const id=PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if(!id)throw Error('SHEET_ID tidak ditemukan.');
+  const ss=SpreadsheetApp.openById(id),sheet=ss.getSheetByName('Database');
+  if(!sheet)throw Error('Tab Database tidak ditemukan.');
+  if(sheet.getLastColumn()>=20&&sheet.getRange('O1').getValue()==='SKU'){
+   const db=read_(sheet);console.log('Sudah aktif. Produk: '+db.products.length+', transaksi: '+db.tx.length);return
+  }
+  if(sheet.getLastColumn()!==14)throw Error('Database tidak cocok dengan format v4. Tidak ada perubahan dibuat.');
+  const db=legacyRead_(sheet);
+  // Respect valid edits already made to visible product columns before migration;
+  // prices for reseller tiers and all history remain from the existing JSON.
+  const rows=sheet.getRange(2,1,sheet.getLastRow()-1,14).getValues(),pmap=new Map(db.products.map(p=>[p.id,p]));
+  for(let j=0;j<rows.length;j++){
+   const r=rows[j];if(r[0]!=='produk')continue;const p=pmap.get(text_(r[1]));
+   if(!p)inputError_('ID produk tidak cocok di baris '+(j+2)+'.');
+   p.name=requiredText_(r[2],j+2,'Nama');p.category=requiredText_(r[3],j+2,'Kategori');p.brand=text_(r[4]);
+   p.prices.Retail=number_(r[7],j+2,'Harga jual',false);p.cost=number_(r[8],j+2,'Harga modal',false);p.stock=number_(r[9],j+2,'Stok',false)
+  }
+  validate_(db);validateMasterLinks_(db);masterMatrix_(db);
+  const backup=sheet.copyTo(ss);backup.setName('Backup v4 '+Utilities.formatDate(new Date(),ss.getSpreadsheetTimeZone(),'yyyyMMdd-HHmmss'));
+  writeMaster_(sheet,db);SpreadsheetApp.flush();
+  const after=read_(sheet);
+  if(historySeal_(after.tx)!==historySeal_(db.tx)||after.products.length!==db.products.length)throw Error('Verifikasi migrasi gagal. Gunakan backup; jangan deploy.');
+  sheet.setFrozenRows(1);sheet.hideColumns(14);sheet.getRange('O1:T1').setBackground('#89599D').setFontColor('#ffffff').setFontWeight('bold');
+  const last=sheet.getLastColumn();if(last>20)sheet.getRange(1,21,1,last-20).setBackground('#89599D').setFontColor('#ffffff').setFontWeight('bold');
+  sheet.getRange('O:O').setNumberFormat('@');sheet.getRange('T:T').setNumberFormat('@');
+  sheet.getRange('N1').setNote('Snapshot internal. Jangan edit atau hapus. Riwayat transaksi dilindungi checksum.');
+  sheet.getRange('A1').setNote('Edit hanya baris produk, reseller, promo. Jangan edit/hapus transaksi atau konfigurasi. Filter berdasarkan Jenis.');
+  console.log('MIGRASI BERHASIL. Produk: '+after.products.length+', transaksi: '+after.tx.length+'. Backup: '+backup.getName());
+ }finally{lock.releaseLock()}
 }

@@ -57,7 +57,7 @@ function dashboardWidgets(tx,p){
  ['Omzet per kategori',periodName,valueBlock(rp(a.revenue),'Total penjualan bersih')+donutChart(groupSales(tx,i=>i.category))],
  ['Omzet per brand',periodName,valueBlock(rp(a.revenue),'Top 6 brand menurut omzet')+columnChart(groupSales(tx,i=>i.brand).slice(0,6))],
  ['Margin kotor',periodName,marginChart(a)],
- ['Laba kotor',trend.scope,valueBlock(rp(a.profit),'Omzet − harga pokok · '+periodName)+svgPlot(trend.buckets,gross,{mode:'area'})+chartLegend(gross)]
+ ['Laba kotor',trend.scope,valueBlock(rp(a.profit),'Omzet − harga pokok · '+periodName)+svgPlot(trend.buckets,gross,{mode:'area'})+chartLegend(gross)],
  ];
  widgetIndex=0;
  return '<section class="widgets"><div class="section-head"><div><h2>Insight penjualan</h2><small class="widget-counter" id="widgetCounter">1 / '+cards.length+'</small></div><div class="widget-arrows"><button aria-label="Widget sebelumnya" onclick="widgetMove(widgetIndex-1)">‹</button><button aria-label="Widget berikutnya" onclick="widgetMove(widgetIndex+1)">›</button></div></div><div id="widgetTrack" class="widget-track" onscroll="widgetScroll(this)" tabindex="0" aria-label="Geser untuk melihat semua chart">'+cards.map(([name,scope,body])=>'<article class="card widget"><div class="widget-head"><h3>'+esc(name)+'</h3><small>'+esc(scope)+'</small></div><div class="widget-body">'+body+'</div></article>').join('')+'</div><div id="widgetDots" class="widget-dots">'+cards.map(([name],i)=>'<button class="'+(!i?'on':'')+'" aria-label="'+esc(name)+'" aria-current="'+(!i)+'" onclick="widgetMove('+i+')"></button>').join('')+'</div></section>'

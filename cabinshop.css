@@ -242,5 +242,5 @@ html{touch-action:manipulation;overscroll-behavior-x:none}input,select,textarea{
 @media(max-width:380px){.horizontal-logo{width:153px}.header-actions{gap:6px}.header-actions .avatar{width:37px;height:37px}.widget{padding:14px}.widget-value{font-size:23px}.donut-wrap{grid-template-columns:88px 1fr;gap:9px}.donut-chart{padding:12px}.margin-layout{grid-template-columns:102px 1fr;gap:11px}.margin-ring{padding:12px}.product-filters{grid-template-columns:minmax(0,1fr) minmax(95px,36%)}}
 @media(max-width:760px){.top{padding-top:env(safe-area-inset-top,0px);min-height:50px}.mobile-brand .horizontal-logo{max-width:min(176px,100%)}.invoice-paper{padding:14px}.invoice-top .invoice-brand img{width:min(160px,100%)}.widget{flex-basis:94%}.widget:last-child{margin-right:6%}input,select,textarea{font-size:16px}}
 @media print{.invoice-table-wrap{overflow:visible}.invoice-table.with-variants{min-width:0}.header-actions,.back-cue,.back-link{display:none!important}}
-
 .sync-cover .card img.sync-logo{width:min(220px,90%);height:auto;max-height:none;border-radius:0;object-fit:contain;margin:0 auto 12px}
+.plot svg text,.plot svg circle,.plot svg rect {stroke: none;stroke-width: 0;}

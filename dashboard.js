@@ -51,13 +51,13 @@ function dashboardWidgets(tx,p){
  const a=summarize(tx),trend=trendBuckets(tx,p),monthly=monthlyStats(db.tx.filter(t=>!t.voided&&t.date<=day())),count=monthly.reduce((n,x)=>n+x.count,0),qty=monthly.reduce((n,x)=>n+x.qty,0),sales=[{key:'revenue',label:'Omzet',color:'#d86b8d'},{key:'profit',label:'Laba kotor',color:'#8f5b9f'}],gross=[sales[1]],counts=[{key:'count',label:'Transaksi',color:'#8f5b9f'}],units=[{key:'qty',label:'Unit terjual',color:'#d86b8d'}],periodName=p==='all'?'Semua waktu':p+' hari terakhir';
  const cards=[
  ['Tren penjualan',trend.scope,valueBlock(rp(a.revenue),'Omzet · '+periodName)+svgPlot(trend.buckets,sales)+chartLegend(sales)],
- ['Jumlah produk terjual','12 bulan terakhir',valueBlock(numberFmt(qty)+' pcs','Unit terjual')+svgPlot(monthly,units,{money:false})+chartLegend(units)]
+ ['Jumlah produk terjual','12 bulan terakhir',valueBlock(numberFmt(qty)+' pcs','Unit terjual')+svgPlot(monthly,units,{money:false})+chartLegend(units)],
  ['Jumlah transaksi','12 bulan terakhir',valueBlock(numberFmt(count),'Catatan aktif')+svgPlot(monthly,counts,{mode:'bars',money:false})+chartLegend(counts)],
  ['Produk terlaris',periodName,valueBlock(numberFmt(a.qty)+' pcs','Total unit · 5 produk teratas')+rankChart(groupSales(tx,i=>i.name,true).slice(0,5))],
  ['Omzet per kategori',periodName,valueBlock(rp(a.revenue),'Total penjualan bersih')+donutChart(groupSales(tx,i=>i.category))],
  ['Omzet per brand',periodName,valueBlock(rp(a.revenue),'Top 6 brand menurut omzet')+columnChart(groupSales(tx,i=>i.brand).slice(0,6))],
  ['Margin kotor',periodName,marginChart(a)],
- ['Laba kotor',trend.scope,valueBlock(rp(a.profit),'Omzet − harga pokok · '+periodName)+svgPlot(trend.buckets,gross,{mode:'area'})+chartLegend(gross)],
+ ['Laba kotor',trend.scope,valueBlock(rp(a.profit),'Omzet − harga pokok · '+periodName)+svgPlot(trend.buckets,gross,{mode:'area'})+chartLegend(gross)]
  ];
  widgetIndex=0;
  return '<section class="widgets"><div class="section-head"><div><h2>Insight penjualan</h2><small class="widget-counter" id="widgetCounter">1 / '+cards.length+'</small></div><div class="widget-arrows"><button aria-label="Widget sebelumnya" onclick="widgetMove(widgetIndex-1)">‹</button><button aria-label="Widget berikutnya" onclick="widgetMove(widgetIndex+1)">›</button></div></div><div id="widgetTrack" class="widget-track" onscroll="widgetScroll(this)" tabindex="0" aria-label="Geser untuk melihat semua chart">'+cards.map(([name,scope,body])=>'<article class="card widget"><div class="widget-head"><h3>'+esc(name)+'</h3><small>'+esc(scope)+'</small></div><div class="widget-body">'+body+'</div></article>').join('')+'</div><div id="widgetDots" class="widget-dots">'+cards.map(([name],i)=>'<button class="'+(!i?'on':'')+'" aria-label="'+esc(name)+'" aria-current="'+(!i)+'" onclick="widgetMove('+i+')"></button>').join('')+'</div></section>'

@@ -50,10 +50,10 @@ function widgetScroll(el){const items=Array.from(el.children);if(!items.length)r
 function dashboardWidgets(tx,p){
  const a=summarize(tx),trend=trendBuckets(tx,p),monthly=monthlyStats(db.tx.filter(t=>!t.voided&&t.date<=day())),count=monthly.reduce((n,x)=>n+x.count,0),qty=monthly.reduce((n,x)=>n+x.qty,0),sales=[{key:'revenue',label:'Omzet',color:'#d86b8d'},{key:'profit',label:'Laba kotor',color:'#8f5b9f'}],gross=[sales[1]],counts=[{key:'count',label:'Transaksi',color:'#8f5b9f'}],units=[{key:'qty',label:'Unit terjual',color:'#d86b8d'}],periodName=p==='all'?'Semua waktu':p+' hari terakhir';
  const cards=[
- ['Tren penjualan',trend.scope,valueBlock(rp(a.revenue),'Omzet · '+periodName)+svgPlot(trend.buckets,sales)+chartLegend(sales)],
  ['Jumlah produk terjual','12 bulan terakhir',valueBlock(numberFmt(qty)+' pcs','Unit terjual')+svgPlot(monthly,units,{money:false})+chartLegend(units)],
  ['Jumlah transaksi','12 bulan terakhir',valueBlock(numberFmt(count),'Catatan aktif')+svgPlot(monthly,counts,{mode:'bars',money:false})+chartLegend(counts)],
  ['Produk terlaris',periodName,valueBlock(numberFmt(a.qty)+' pcs','Total unit · 5 produk teratas')+rankChart(groupSales(tx,i=>i.name,true).slice(0,5))],
+ ['Tren penjualan',trend.scope,valueBlock(rp(a.revenue),'Omzet · '+periodName)+svgPlot(trend.buckets,sales)+chartLegend(sales)],
  ['Omzet per kategori',periodName,valueBlock(rp(a.revenue),'Total penjualan bersih')+donutChart(groupSales(tx,i=>i.category))],
  ['Omzet per brand',periodName,valueBlock(rp(a.revenue),'Top 6 brand menurut omzet')+columnChart(groupSales(tx,i=>i.brand).slice(0,6))],
  ['Margin kotor',periodName,marginChart(a)],

@@ -85,17 +85,46 @@ function brandList(category='Semua'){
         .sort((a,b)=>a.localeCompare(b,'id',{sensitivity:'base'}))
 }
 function brandFilters(selected,category='Semua'){
-    return opts([['','Semua brand'],...brandList(category)],selected)
+    const brands=brandList(category);
+    const hasNoBrand=db.products.some(p=>
+        (category==='Semua'||p.category===category)
+        && !String(p.brand||'').trim()
+    );
+
+    return opts([
+        ['','Semua brand'],
+        ...brands,
+        ...(hasNoBrand?[['__NO_BRAND__','Tanpa Brand']]:[])
+    ],selected);
 }
-function matchesProduct(p,q,brand=''){return (!brand||p.brand===brand)&&[p.name,p.sku,p.brand,p.category,...productOptions(p,'color'),...productOptions(p,'size')].join(' ').toLowerCase().includes(String(q||'').trim().toLowerCase())}
+function matchesProduct(p,q,brand=''){
+    const matchBrand=brand==='__NO_BRAND__'
+        ? !String(p.brand||'').trim()
+        : (!brand||p.brand===brand);
+
+    return matchBrand &&
+        [p.name,p.sku,p.brand,p.category,
+        ...productOptions(p,'color'),
+        ...productOptions(p,'size')]
+        .join(' ')
+        .toLowerCase()
+        .includes(String(q||'').trim().toLowerCase());
+}
 function productOptions(p,k){if(!p)return [];const list=p[k+'Options'];return Array.isArray(list)?list:p[k]?[p[k]]:[]}
 function productCards(){const list=db.products.filter(p=>(productCategory==='Semua'||p.category===productCategory)&&matchesProduct(p,productQuery,productBrand));return list.length?list.map(p=>'<section class="card product"><div class="product-top"><div class="product-icon">'+icon(p.category==='Baju'?'shirt':p.category==='Tas'?'box':p.category==='Parfum'?'tag':'box')+'</div><div class="grow"><b>'+esc(p.name)+'</b><small>'+esc(p.sku)+(p.brand?' · '+esc(p.brand):'')+' · '+p.stock+' pcs</small><span class="category-badge">'+esc(p.category||'Lainnya')+'</span></div><button class="iconbtn" aria-label="Edit produk" data-id="'+esc(p.id)+'" onclick="editProduct(this.dataset.id)">'+icon('edit')+'</button></div>'+(p.category==='Baju'?'<div class="product-variants"><div><small>Warna</small><b>'+esc(productOptions(p,'color').join(', ')||'Belum diatur')+'</b></div><div><small>Ukuran</small><b>'+esc(productOptions(p,'size').join(', ')||'Belum diatur')+'</b></div></div>':'')+'<div class="price-list"><div><span class="muted">Modal</span><b>'+rp(p.cost)+'</b></div>'+db.tiers.map(t=>'<div><span>'+esc(t)+'</span><b>'+(p.prices[t]==null?'Belum diatur':rp(p.prices[t]))+'</b></div>').join('')+'</div></section>').join(''):'<div class="empty">Tidak ada produk yang sesuai.</div>'}
 function updateProducts(){
     const brands=brandList(productCategory);
 
-    if(!brands.includes(productBrand)){
-        productBrand='';
-    }
+    const hasNoBrand=db.products.some(p=>
+    (productCategory==='Semua'||p.category===productCategory)
+    && !String(p.brand||'').trim()
+);
+
+if(productBrand==='__NO_BRAND__'){
+    if(!hasNoBrand) productBrand='';
+}else if(!brands.includes(productBrand)){
+    productBrand='';
+}
 
     document.querySelector('select[aria-label="Filter brand produk"]')
         .innerHTML=brandFilters(productBrand,productCategory);
